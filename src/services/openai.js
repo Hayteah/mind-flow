@@ -1,6 +1,4 @@
-// const OPENAI_API_KEY =
-
-// const API_URL = "https://api.openai.com/v1/chat/completions";
+import { OPENAI_API_KEY, API_URL } from "@env";
 
 export function isApiKeyConfigured() {
   // Check if key exists, is not empty, and starts with 'sk-'

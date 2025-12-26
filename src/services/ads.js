@@ -1,38 +1,26 @@
 // ads.js
 // This service manages all AdMob advertisements in the app
-// It handles banner ads and interstitial (full-screen) ads
+// Ad unit IDs are loaded from environment variables for security
 
-import { Platform } from 'react-native';
+import { Platform } from "react-native";
 import {
   InterstitialAd,
   AdEventType,
   TestIds,
-} from 'react-native-google-mobile-ads';
+} from "react-native-google-mobile-ads";
+
+import {
+  ADMOB_IOS_BANNER_ID,
+  ADMOB_IOS_INTERSTITIAL_ID,
+  ADMOB_ANDROID_BANNER_ID,
+  ADMOB_ANDROID_INTERSTITIAL_ID,
+} from "@env";
 
 // ============================================
-// AD UNIT IDS
+// CONFIGURATION
 // ============================================
-// Replace these with your actual AdMob ad unit IDs from admob.google.com
-// For testing, we use Google's test IDs (they show test ads, no real revenue)
 
-// Test IDs (use these while developing)
-const TEST_BANNER_ID = TestIds.BANNER;
-const TEST_INTERSTITIAL_ID = TestIds.INTERSTITIAL;
-
-// Your real Ad Unit IDs (replace these when going to production)
-// Format: ca-app-pub-XXXXXXXXXXXXXXXX/NNNNNNNNNN
-const PRODUCTION_IDS = {
-  ios: {
-    banner: 'ca-app-pub-XXXXXXXXXXXXXXXX/NNNNNNNNNN', // Replace with your iOS banner ID
-    interstitial: 'ca-app-pub-XXXXXXXXXXXXXXXX/NNNNNNNNNN', // Replace with your iOS interstitial ID
-  },
-  android: {
-    banner: 'ca-app-pub-XXXXXXXXXXXXXXXX/NNNNNNNNNN', // Replace with your Android banner ID
-    interstitial: 'ca-app-pub-XXXXXXXXXXXXXXXX/NNNNNNNNNN', // Replace with your Android interstitial ID
-  },
-};
-
-// Set to true when you're ready to show real ads
+// Set to true when you're ready to show real ads (for production)
 const USE_PRODUCTION_ADS = false;
 
 // ============================================
@@ -40,24 +28,26 @@ const USE_PRODUCTION_ADS = false;
 // ============================================
 
 export function getBannerAdUnitId() {
+  // Use test ads during development
   if (!USE_PRODUCTION_ADS) {
-    return TEST_BANNER_ID;
+    return TestIds.BANNER;
   }
-  
+
+  // Use real ads in production
   return Platform.select({
-    ios: PRODUCTION_IDS.ios.banner,
-    android: PRODUCTION_IDS.android.banner,
+    ios: ADMOB_IOS_BANNER_ID || TestIds.BANNER,
+    android: ADMOB_ANDROID_BANNER_ID || TestIds.BANNER,
   });
 }
 
 export function getInterstitialAdUnitId() {
   if (!USE_PRODUCTION_ADS) {
-    return TEST_INTERSTITIAL_ID;
+    return TestIds.INTERSTITIAL;
   }
-  
+
   return Platform.select({
-    ios: PRODUCTION_IDS.ios.interstitial,
-    android: PRODUCTION_IDS.android.interstitial,
+    ios: ADMOB_IOS_INTERSTITIAL_ID || TestIds.INTERSTITIAL,
+    android: ADMOB_ANDROID_INTERSTITIAL_ID || TestIds.INTERSTITIAL,
   });
 }
 
@@ -71,7 +61,6 @@ let isInterstitialLoading = false;
 
 /**
  * Load an interstitial ad
- * Call this early so the ad is ready when you need it
  */
 export function loadInterstitialAd() {
   if (isInterstitialLoading || isInterstitialLoaded) {
@@ -82,44 +71,40 @@ export function loadInterstitialAd() {
 
   const adUnitId = getInterstitialAdUnitId();
   interstitialAd = InterstitialAd.createForAdRequest(adUnitId, {
-    requestNonPersonalizedAdsOnly: true, // GDPR compliance
+    requestNonPersonalizedAdsOnly: true,
   });
 
-  // Listen for ad events
   interstitialAd.addAdEventListener(AdEventType.LOADED, () => {
-    console.log('Interstitial ad loaded');
+    console.log("Interstitial ad loaded");
     isInterstitialLoaded = true;
     isInterstitialLoading = false;
   });
 
   interstitialAd.addAdEventListener(AdEventType.ERROR, (error) => {
-    console.log('Interstitial ad error:', error);
+    console.log("Interstitial ad error:", error);
     isInterstitialLoaded = false;
     isInterstitialLoading = false;
   });
 
   interstitialAd.addAdEventListener(AdEventType.CLOSED, () => {
-    console.log('Interstitial ad closed');
+    console.log("Interstitial ad closed");
     isInterstitialLoaded = false;
-    // Pre-load the next ad
     loadInterstitialAd();
   });
 
-  // Start loading
   interstitialAd.load();
 }
 
 /**
- * Show the interstitial ad if it's loaded
- * @returns {boolean} - Whether the ad was shown
+ * Show the interstitial ad if loaded
+ * @returns {boolean}
  */
 export function showInterstitialAd() {
   if (isInterstitialLoaded && interstitialAd) {
     interstitialAd.show();
     return true;
   } else {
-    console.log('Interstitial ad not ready yet');
-    // Try to load one for next time
+    console.log("Interstitial ad not ready yet");
     loadInterstitialAd();
     return false;
   }
@@ -136,28 +121,27 @@ export function isInterstitialReady() {
 // ============================================
 // AD FREQUENCY MANAGER
 // ============================================
-// Controls how often we show interstitial ads
 
 let actionCount = 0;
-const ACTIONS_BEFORE_AD = 3; // Show ad every 3 affirmations
+const ACTIONS_BEFORE_AD = 3;
 
 /**
- * Call this after each "action" (like getting a new affirmation)
- * Returns true if it's time to show an ad
+ * Call after each action to determine if ad should show
+ * @returns {boolean}
  */
 export function shouldShowInterstitial() {
   actionCount += 1;
-  
+
   if (actionCount >= ACTIONS_BEFORE_AD) {
     actionCount = 0;
     return true;
   }
-  
+
   return false;
 }
 
 /**
- * Reset the action counter (e.g., when user goes premium)
+ * Reset action counter
  */
 export function resetActionCount() {
   actionCount = 0;
