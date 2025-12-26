@@ -1,6 +1,5 @@
 // ads.js
-// This service manages all AdMob advertisements in the app
-// Ad unit IDs are loaded from environment variables for security
+// This service manages AdMob advertisements
 
 import { Platform } from "react-native";
 import {
@@ -8,35 +7,18 @@ import {
   AdEventType,
   TestIds,
 } from "react-native-google-mobile-ads";
+import CONFIG from "../config";
 
-import {
-  ADMOB_IOS_BANNER_ID,
-  ADMOB_IOS_INTERSTITIAL_ID,
-  ADMOB_ANDROID_BANNER_ID,
-  ADMOB_ANDROID_INTERSTITIAL_ID,
-} from "@env";
-
-// ============================================
-// CONFIGURATION
-// ============================================
-
-// Set to true when you're ready to show real ads (for production)
+// Set to true for production (real ads)
 const USE_PRODUCTION_ADS = false;
 
-// ============================================
-// GET AD UNIT IDS
-// ============================================
-
 export function getBannerAdUnitId() {
-  // Use test ads during development
   if (!USE_PRODUCTION_ADS) {
     return TestIds.BANNER;
   }
-
-  // Use real ads in production
   return Platform.select({
-    ios: ADMOB_IOS_BANNER_ID || TestIds.BANNER,
-    android: ADMOB_ANDROID_BANNER_ID || TestIds.BANNER,
+    ios: CONFIG.ADMOB_IOS_BANNER_ID,
+    android: CONFIG.ADMOB_ANDROID_BANNER_ID,
   });
 }
 
@@ -44,32 +26,22 @@ export function getInterstitialAdUnitId() {
   if (!USE_PRODUCTION_ADS) {
     return TestIds.INTERSTITIAL;
   }
-
   return Platform.select({
-    ios: ADMOB_IOS_INTERSTITIAL_ID || TestIds.INTERSTITIAL,
-    android: ADMOB_ANDROID_INTERSTITIAL_ID || TestIds.INTERSTITIAL,
+    ios: CONFIG.ADMOB_IOS_INTERSTITIAL_ID,
+    android: CONFIG.ADMOB_ANDROID_INTERSTITIAL_ID,
   });
 }
-
-// ============================================
-// INTERSTITIAL AD MANAGER
-// ============================================
 
 let interstitialAd = null;
 let isInterstitialLoaded = false;
 let isInterstitialLoading = false;
 
-/**
- * Load an interstitial ad
- */
 export function loadInterstitialAd() {
-  if (isInterstitialLoading || isInterstitialLoaded) {
-    return;
-  }
+  if (isInterstitialLoading || isInterstitialLoaded) return;
 
   isInterstitialLoading = true;
-
   const adUnitId = getInterstitialAdUnitId();
+
   interstitialAd = InterstitialAd.createForAdRequest(adUnitId, {
     requestNonPersonalizedAdsOnly: true,
   });
@@ -95,54 +67,31 @@ export function loadInterstitialAd() {
   interstitialAd.load();
 }
 
-/**
- * Show the interstitial ad if loaded
- * @returns {boolean}
- */
 export function showInterstitialAd() {
   if (isInterstitialLoaded && interstitialAd) {
     interstitialAd.show();
     return true;
-  } else {
-    console.log("Interstitial ad not ready yet");
-    loadInterstitialAd();
-    return false;
   }
+  loadInterstitialAd();
+  return false;
 }
 
-/**
- * Check if interstitial is ready
- * @returns {boolean}
- */
 export function isInterstitialReady() {
   return isInterstitialLoaded;
 }
 
-// ============================================
-// AD FREQUENCY MANAGER
-// ============================================
-
 let actionCount = 0;
 const ACTIONS_BEFORE_AD = 3;
 
-/**
- * Call after each action to determine if ad should show
- * @returns {boolean}
- */
 export function shouldShowInterstitial() {
   actionCount += 1;
-
   if (actionCount >= ACTIONS_BEFORE_AD) {
     actionCount = 0;
     return true;
   }
-
   return false;
 }
 
-/**
- * Reset action counter
- */
 export function resetActionCount() {
   actionCount = 0;
 }
