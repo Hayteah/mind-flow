@@ -11,7 +11,7 @@ import { Ionicons } from "@expo/vector-icons";
 // Import screens
 import HomeScreen from "./src/screens/HomeScreen";
 import HabitsScreen from "./src/screens/HabitsScreen";
-import CalendarScreen from "./src/screens/Calendarscreen";
+import CalendarScreen from "./src/screens/CalendarScreen";
 import MoodScreen from "./src/screens/MoodScreen";
 import SettingsScreen from "./src/screens/SettingsScreen";
 
