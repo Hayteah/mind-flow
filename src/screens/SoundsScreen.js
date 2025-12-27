@@ -1,10 +1,5 @@
 // SoundsScreen.js
-// This screen provides ambient sounds for relaxation and sleep
-// Features:
-// - Multiple sound options (rain, ocean, forest, etc.)
-// - Play/pause functionality
-// - Volume control
-// - Sleep timer
+// Ambient sounds player with real audio playback
 
 import React, { useState, useEffect, useRef } from "react";
 import {
@@ -18,53 +13,55 @@ import {
 import { Audio } from "expo-av";
 import { COLORS, SIZES } from "../utils/theme";
 
+// Import sound files
+// Make sure these files exist in src/assets/sounds/
+// Supports both .mp3 and .wav formats
+const SOUND_FILES = {
+  rain: require("../assets/sounds/rain.mp3"),
+  ocean: require("../assets/sounds/ocean.wav"),
+  forest: require("../assets/sounds/forest.mp3"),
+  fire: require("../assets/sounds/fire.mp3"),
+  wind: require("../assets/sounds/wind.mp3"),
+  thunder: require("../assets/sounds/thunder.mp3"),
+};
+
 // Define available sounds
-// Note: In production, you'd download actual sound files
-// For now, we'll use placeholder URLs - you'll need to add real sound files
 const SOUNDS = [
   {
     id: "rain",
     name: "Rain",
     emoji: "🌧️",
     description: "Gentle rainfall",
-    // You'll replace this with actual sound file path
-    // e.g., require('../assets/sounds/rain.mp3')
-    isPlaceholder: true,
   },
   {
     id: "ocean",
     name: "Ocean Waves",
     emoji: "🌊",
     description: "Calming sea waves",
-    isPlaceholder: true,
   },
   {
     id: "forest",
     name: "Forest",
     emoji: "🌲",
     description: "Birds and nature",
-    isPlaceholder: true,
   },
   {
     id: "fire",
     name: "Fireplace",
     emoji: "🔥",
     description: "Cozy crackling fire",
-    isPlaceholder: true,
   },
   {
     id: "wind",
     name: "Wind",
     emoji: "💨",
     description: "Soft breeze",
-    isPlaceholder: true,
   },
   {
     id: "thunder",
     name: "Thunderstorm",
     emoji: "⛈️",
     description: "Distant thunder",
-    isPlaceholder: true,
   },
 ];
 
@@ -81,20 +78,20 @@ export default function SoundsScreen() {
   // STATE
   // ============================================
 
-  const [playingSound, setPlayingSound] = useState(null); // ID of currently playing sound
-  const [selectedTimer, setSelectedTimer] = useState(0); // Selected timer in minutes
-  const [timeRemaining, setTimeRemaining] = useState(null); // Countdown in seconds
+  const [playingSound, setPlayingSound] = useState(null);
+  const [selectedTimer, setSelectedTimer] = useState(0);
+  const [timeRemaining, setTimeRemaining] = useState(null);
+  const [isLoading, setIsLoading] = useState(false);
 
-  // useRef keeps a value that persists between renders without causing re-render
-  const soundRef = useRef(null); // Reference to the sound object
-  const timerRef = useRef(null); // Reference to the timer interval
+  const soundRef = useRef(null);
+  const timerRef = useRef(null);
 
   // ============================================
-  // CLEANUP ON UNMOUNT
+  // SETUP AUDIO MODE
   // ============================================
 
   useEffect(() => {
-    // This runs when leaving the screen
+    setupAudio();
     return () => {
       stopSound();
       if (timerRef.current) {
@@ -103,16 +100,29 @@ export default function SoundsScreen() {
     };
   }, []);
 
+  const setupAudio = async () => {
+    try {
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: false,
+        staysActiveInBackground: true, // Keep playing when app is in background
+        playsInSilentModeIOS: true, // Play even in silent mode
+        shouldDuckAndroid: true,
+        playThroughEarpieceAndroid: false,
+      });
+    } catch (error) {
+      console.log("Error setting up audio:", error);
+    }
+  };
+
   // ============================================
   // TIMER EFFECT
   // ============================================
 
   useEffect(() => {
     if (timeRemaining === 0) {
-      // Timer finished - stop sound
       stopSound();
       setTimeRemaining(null);
-      Alert.alert("Timer Complete", "Sleep timer has ended");
+      Alert.alert("Timer Complete", "Sleep timer has ended. Sweet dreams! 🌙");
     }
   }, [timeRemaining]);
 
@@ -124,59 +134,59 @@ export default function SoundsScreen() {
     try {
       // If same sound is playing, pause it
       if (playingSound === soundId) {
-        stopSound();
+        await stopSound();
         return;
       }
+
+      setIsLoading(true);
 
       // Stop any currently playing sound
       if (soundRef.current) {
         await soundRef.current.unloadAsync();
+        soundRef.current = null;
       }
 
-      // For now, show a message since we don't have actual sound files
-      // In production, you'd load the actual sound file here
-      const sound = SOUNDS.find((s) => s.id === soundId);
-
-      if (sound.isPlaceholder) {
-        // Placeholder behavior - just set the state
-        setPlayingSound(soundId);
-
-        // Start timer if selected
-        if (selectedTimer > 0) {
-          startTimer(selectedTimer);
-        }
-
-        // Show tip about adding real sounds
+      // Check if sound file exists
+      const soundFile = SOUND_FILES[soundId];
+      if (!soundFile) {
         Alert.alert(
-          "🎵 Sound Player",
-          `Playing: ${sound.name}\n\nNote: Add real sound files to src/assets/sounds/ for actual audio playback.`,
-          [{ text: "OK" }]
+          "Sound Not Found",
+          "Please add the sound file to assets/sounds/"
         );
+        setIsLoading(false);
         return;
       }
 
-      // This is how you'd load a real sound file:
-      /*
-      const { sound: audioSound } = await Audio.Sound.createAsync(
-        sound.file, // e.g., require('../assets/sounds/rain.mp3')
-        { 
-          isLooping: true,
-          volume: 0.8,
-        }
-      );
-      
-      soundRef.current = audioSound;
-      await audioSound.playAsync();
+      // Load and play the sound
+      const { sound } = await Audio.Sound.createAsync(soundFile, {
+        isLooping: true,
+        volume: 0.8,
+        shouldPlay: true,
+      });
+
+      soundRef.current = sound;
       setPlayingSound(soundId);
-      
+
       // Start timer if selected
       if (selectedTimer > 0) {
         startTimer(selectedTimer);
       }
-      */
+
+      // Handle playback status updates
+      sound.setOnPlaybackStatusUpdate((status) => {
+        if (status.didJustFinish && !status.isLooping) {
+          setPlayingSound(null);
+        }
+      });
     } catch (error) {
       console.log("Error playing sound:", error);
-      Alert.alert("Error", "Could not play sound");
+      Alert.alert(
+        "Error Playing Sound",
+        "Make sure the sound file exists in src/assets/sounds/\n\nError: " +
+          error.message
+      );
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -205,15 +215,12 @@ export default function SoundsScreen() {
   // ============================================
 
   const startTimer = (minutes) => {
-    // Clear any existing timer
     if (timerRef.current) {
       clearInterval(timerRef.current);
     }
 
-    // Set initial time
     setTimeRemaining(minutes * 60);
 
-    // Start countdown
     timerRef.current = setInterval(() => {
       setTimeRemaining((prev) => {
         if (prev <= 1) {
@@ -228,11 +235,9 @@ export default function SoundsScreen() {
   const selectTimer = (minutes) => {
     setSelectedTimer(minutes);
 
-    // If sound is already playing, start the new timer
     if (playingSound && minutes > 0) {
       startTimer(minutes);
     } else if (minutes === 0) {
-      // Clear timer if "Off" selected
       if (timerRef.current) {
         clearInterval(timerRef.current);
       }
@@ -240,7 +245,6 @@ export default function SoundsScreen() {
     }
   };
 
-  // Format seconds to MM:SS
   const formatTime = (seconds) => {
     if (!seconds) return "";
     const mins = Math.floor(seconds / 60);
@@ -265,7 +269,7 @@ export default function SoundsScreen() {
           <Text style={styles.subtitle}>Relax and unwind</Text>
         </View>
 
-        {/* Now Playing (if any) */}
+        {/* Now Playing */}
         {playingSound && (
           <View style={styles.nowPlaying}>
             <Text style={styles.nowPlayingLabel}>Now Playing</Text>
@@ -329,12 +333,12 @@ export default function SoundsScreen() {
                   playingSound === sound.id && styles.soundCardActive,
                 ]}
                 onPress={() => playSound(sound.id)}
+                disabled={isLoading}
               >
                 <Text style={styles.soundEmoji}>{sound.emoji}</Text>
                 <Text style={styles.soundName}>{sound.name}</Text>
                 <Text style={styles.soundDescription}>{sound.description}</Text>
 
-                {/* Play/Pause indicator */}
                 <View
                   style={[
                     styles.playIndicator,
@@ -342,7 +346,7 @@ export default function SoundsScreen() {
                   ]}
                 >
                   <Text style={styles.playIcon}>
-                    {playingSound === sound.id ? "⏸️" : "▶️"}
+                    {isLoading ? "⏳" : playingSound === sound.id ? "⏸️" : "▶️"}
                   </Text>
                 </View>
               </TouchableOpacity>
@@ -350,11 +354,13 @@ export default function SoundsScreen() {
           </View>
         </View>
 
-        {/* Tip */}
+        {/* Tips */}
         <View style={styles.tipContainer}>
+          <Text style={styles.tipTitle}>💡 Tips</Text>
           <Text style={styles.tipText}>
-            💡 Tip: To add real sounds, download royalty-free audio files from
-            freesound.org and place them in src/assets/sounds/
+            • Sounds will continue playing in the background{"\n"}• Set a sleep
+            timer to automatically stop{"\n"}• Works even when your phone is on
+            silent
           </Text>
         </View>
       </ScrollView>
@@ -529,12 +535,18 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
 
-  // Tip
+  // Tips
   tipContainer: {
     margin: SIZES.lg,
     padding: SIZES.md,
     backgroundColor: COLORS.cardBackground,
     borderRadius: SIZES.radiusMd,
+  },
+  tipTitle: {
+    fontSize: SIZES.fontMd,
+    fontWeight: "600",
+    color: COLORS.textPrimary,
+    marginBottom: SIZES.sm,
   },
   tipText: {
     fontSize: SIZES.fontSm,
