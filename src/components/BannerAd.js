@@ -1,19 +1,17 @@
 // BannerAd.js
-// A reusable banner ad component that can be placed at the bottom of any screen
-// It automatically hides for premium users
+// Styled banner ad component matching prototype design
 
 import React, { useState, useEffect } from "react";
-import { View, StyleSheet } from "react-native";
-import { BannerAd, BannerAdSize } from "react-native-google-mobile-ads";
+import { View, Text, StyleSheet, Platform } from "react-native";
+import { useTheme } from "../utils/ThemeContext";
+import { SIZES } from "../utils/theme";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { getBannerAdUnitId } from "../services/ads";
-import { COLORS } from "../utils/theme";
 
 const SETTINGS_STORAGE_KEY = "@mindflow_settings";
 
 export default function AdBanner() {
+  const { colors, isDarkMode } = useTheme();
   const [isPremium, setIsPremium] = useState(false);
-  const [adError, setAdError] = useState(false);
 
   useEffect(() => {
     checkPremiumStatus();
@@ -36,27 +34,26 @@ export default function AdBanner() {
     return null;
   }
 
-  // Don't show if there was an error loading
-  if (adError) {
-    return null;
-  }
-
+  // For development, show a placeholder
+  // In production, replace with actual AdMob banner
   return (
-    <View style={styles.container}>
-      <BannerAd
-        unitId={getBannerAdUnitId()}
-        size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
-        requestOptions={{
-          requestNonPersonalizedAdsOnly: true,
-        }}
-        onAdLoaded={() => {
-          console.log("Banner ad loaded");
-        }}
-        onAdFailedToLoad={(error) => {
-          console.log("Banner ad failed to load:", error);
-          setAdError(true);
-        }}
-      />
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: isDarkMode ? colors.cardBackground : "#f8fafc",
+          borderTopColor: colors.border,
+        },
+      ]}
+    >
+      <View style={[styles.adPlaceholder, { backgroundColor: colors.surface }]}>
+        <Text style={[styles.adText, { color: colors.textMuted }]}>
+          Ad Space
+        </Text>
+        <Text style={[styles.adSubtext, { color: colors.textMuted }]}>
+          Upgrade to Premium to remove ads
+        </Text>
+      </View>
     </View>
   );
 }
@@ -64,10 +61,28 @@ export default function AdBanner() {
 const styles = StyleSheet.create({
   container: {
     position: "absolute",
-    bottom: 85, // Above the tab bar
+    bottom: 80, // Above tab bar
     left: 0,
     right: 0,
+    paddingHorizontal: SIZES.md,
+    paddingVertical: SIZES.sm,
+    borderTopWidth: 1,
+  },
+  adPlaceholder: {
+    height: 50,
+    borderRadius: SIZES.radiusMd,
+    justifyContent: "center",
     alignItems: "center",
-    backgroundColor: COLORS.background,
+    borderWidth: 1,
+    borderColor: "rgba(0,0,0,0.05)",
+    borderStyle: "dashed",
+  },
+  adText: {
+    fontSize: SIZES.fontSm,
+    fontWeight: "600",
+  },
+  adSubtext: {
+    fontSize: SIZES.fontXs,
+    marginTop: 2,
   },
 });

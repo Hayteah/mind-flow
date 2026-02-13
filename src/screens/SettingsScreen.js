@@ -1,8 +1,5 @@
 // SettingsScreen.js
-// This screen contains:
-// - Remove ads purchase option
-// - App preferences
-// - About section
+// Beautiful settings screen matching prototype design
 
 import React, { useState, useEffect } from "react";
 import {
@@ -15,23 +12,22 @@ import {
   Alert,
   Linking,
 } from "react-native";
-import { COLORS, SIZES } from "../utils/theme";
+import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
+import { useTheme } from "../utils/ThemeContext";
+import { SIZES, SHADOWS } from "../utils/theme";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const SETTINGS_STORAGE_KEY = "@mindflow_settings";
 
-export default function SettingsScreen() {
-  // ============================================
-  // STATE
-  // ============================================
+export default function SettingsScreen({ navigation }) {
+  const { colors, isDarkMode, toggleTheme } = useTheme();
 
   const [isPremium, setIsPremium] = useState(false);
   const [notifications, setNotifications] = useState(true);
-  const [darkMode, setDarkMode] = useState(true); // Always dark for now
-
-  // ============================================
-  // LOAD SETTINGS
-  // ============================================
+  const [soundEffects, setSoundEffects] = useState(true);
+  const [hapticFeedback, setHapticFeedback] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
     loadSettings();
@@ -44,6 +40,8 @@ export default function SettingsScreen() {
         const settings = JSON.parse(saved);
         setIsPremium(settings.isPremium || false);
         setNotifications(settings.notifications !== false);
+        setSoundEffects(settings.soundEffects !== false);
+        setHapticFeedback(settings.hapticFeedback || false);
       }
     } catch (error) {
       console.log("Error loading settings:", error);
@@ -64,65 +62,55 @@ export default function SettingsScreen() {
     }
   };
 
-  // ============================================
-  // HANDLERS
-  // ============================================
-
-  const handleRemoveAds = () => {
-    // In production, this would trigger the actual purchase flow
-    // using RevenueCat or react-native-iap
-
+  const handlePurchase = () => {
     Alert.alert(
-      "Remove Ads - $2.99",
-      "This will remove all ads from the app permanently.\n\n(This is a demo - in production, this would connect to the App Store/Play Store)",
+      "MindFlow Premium",
+      "Remove ads, unlock all sounds & track unlimited habits.\n\nPrice: $2.99/month",
       [
         { text: "Cancel", style: "cancel" },
         {
-          text: "Purchase",
-          onPress: () => {
-            // Simulate purchase success
-            setIsPremium(true);
-            saveSettings("isPremium", true);
-            Alert.alert(
-              "Success! 🎉",
-              "Ads have been removed. Thank you for your support!"
-            );
+          text: "Subscribe",
+          onPress: async () => {
+            setIsLoading(true);
+            setTimeout(async () => {
+              setIsPremium(true);
+              await saveSettings("isPremium", true);
+              setIsLoading(false);
+              Alert.alert("Success! 🎉", "Welcome to MindFlow Premium!");
+            }, 1500);
           },
         },
       ]
     );
   };
 
-  const handleRestorePurchase = () => {
-    Alert.alert("Restore Purchase", "Checking for previous purchases...", [
-      { text: "OK" },
-    ]);
-    // In production, this would check with RevenueCat/App Store
-  };
-
-  const toggleNotifications = (value) => {
-    setNotifications(value);
-    saveSettings("notifications", value);
-  };
-
   const handleClearData = () => {
     Alert.alert(
       "Clear All Data",
-      "This will delete all your habits, mood history, and settings. This cannot be undone.",
+      "This will delete all your data. This cannot be undone.",
       [
         { text: "Cancel", style: "cancel" },
         {
-          text: "Delete Everything",
+          text: "Delete",
           style: "destructive",
           onPress: async () => {
             try {
+              const keysToRemove = [
+                "@mindflow_habits",
+                "@mindflow_habits_history",
+                "@mindflow_moods",
+                "@mindflow_settings",
+                "@mindflow_daily_affirmation",
+                "@mindflow_theme",
+                "@mindflow_onboarding_complete",
+              ];
+              await AsyncStorage.multiRemove(keysToRemove);
               await AsyncStorage.clear();
-              Alert.alert(
-                "Done",
-                "All data has been cleared. Please restart the app."
-              );
+              setIsPremium(false);
+              setNotifications(true);
+              Alert.alert("Done", "All data has been cleared.");
             } catch (error) {
-              console.log("Error clearing data:", error);
+              console.log("Error:", error);
             }
           },
         },
@@ -130,345 +118,457 @@ export default function SettingsScreen() {
     );
   };
 
-  const handleContact = () => {
-    Linking.openURL(
-      "mailto:support@mindflow.app?subject=MindFlow App Feedback"
-    );
-  };
-
-  const handleRateApp = () => {
-    Alert.alert(
-      "Rate MindFlow",
-      "If you enjoy the app, please leave a review! It helps us a lot.",
-      [
-        { text: "Maybe Later", style: "cancel" },
-        {
-          text: "Rate Now",
-          onPress: () => {
-            // In production, this would open the app store
-            Alert.alert(
-              "Thank you! ⭐",
-              "This would open the App Store in production."
-            );
-          },
-        },
-      ]
-    );
-  };
-
-  // ============================================
-  // RENDER
-  // ============================================
+  const styles = createStyles(colors, isDarkMode);
 
   return (
     <View style={styles.container}>
       <ScrollView
         style={styles.scrollView}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
       >
         {/* Header */}
         <View style={styles.header}>
-          <Text style={styles.title}>Settings</Text>
+          <TouchableOpacity style={styles.backButton}>
+            <Ionicons name="chevron-back" size={24} color={colors.textMuted} />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Settings</Text>
+          <View style={{ width: 40 }} />
         </View>
 
-        {/* Premium Section */}
-        {!isPremium ? (
-          <View style={styles.premiumCard}>
-            <Text style={styles.premiumEmoji}>✨</Text>
-            <Text style={styles.premiumTitle}>Remove Ads</Text>
-            <Text style={styles.premiumDescription}>
-              Enjoy MindFlow without interruptions
-            </Text>
-            <TouchableOpacity
-              style={styles.premiumButton}
-              onPress={handleRemoveAds}
+        {/* Premium Banner */}
+        {!isPremium && (
+          <View style={styles.premiumBanner}>
+            <LinearGradient
+              colors={
+                isDarkMode ? ["#1c2e28", "#0f1513"] : ["#ecfdf5", "#d1fae5"]
+              }
+              style={styles.premiumGradient}
             >
-              <Text style={styles.premiumButtonText}>Purchase - $2.99</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={handleRestorePurchase}>
-              <Text style={styles.restoreText}>Restore Purchase</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <View style={styles.premiumActiveCard}>
-            <Text style={styles.premiumActiveEmoji}>🎉</Text>
-            <Text style={styles.premiumActiveText}>Ads Removed</Text>
-            <Text style={styles.premiumActiveSubtext}>
-              Thank you for your support!
-            </Text>
+              <View style={styles.premiumGlow} />
+              <View style={styles.premiumContent}>
+                <Text style={styles.premiumTitle}>
+                  MindFlow{" "}
+                  <Text style={{ color: colors.primary }}>Premium</Text>
+                </Text>
+                <Text style={styles.premiumDesc}>
+                  Remove ads, unlock sleep sounds & track unlimited habits.
+                </Text>
+                <TouchableOpacity
+                  style={styles.upgradeButton}
+                  onPress={handlePurchase}
+                >
+                  <LinearGradient
+                    colors={[colors.primary, colors.primaryDark]}
+                    style={styles.upgradeGradient}
+                  >
+                    <Text style={styles.upgradeText}>Upgrade Now</Text>
+                    <Ionicons
+                      name="arrow-forward"
+                      size={16}
+                      color={colors.background}
+                    />
+                  </LinearGradient>
+                </TouchableOpacity>
+              </View>
+            </LinearGradient>
           </View>
         )}
 
+        {/* Appearance Section */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>APPEARANCE</Text>
+          <View style={styles.sectionCard}>
+            <View style={styles.settingRow}>
+              <View style={styles.settingLeft}>
+                <View
+                  style={[
+                    styles.settingIcon,
+                    { backgroundColor: colors.primary + "20" },
+                  ]}
+                >
+                  <Ionicons name="moon" size={18} color={colors.primary} />
+                </View>
+                <Text style={styles.settingLabel}>Dark Mode</Text>
+              </View>
+              <Switch
+                value={isDarkMode}
+                onValueChange={toggleTheme}
+                trackColor={{ false: colors.border, true: colors.primary }}
+                thumbColor="#fff"
+              />
+            </View>
+
+            <View style={[styles.settingRow, { borderBottomWidth: 0 }]}>
+              <View style={styles.settingLeft}>
+                <View
+                  style={[
+                    styles.settingIcon,
+                    { backgroundColor: "#6b7280" + "20" },
+                  ]}
+                >
+                  <Ionicons name="text" size={18} color="#6b7280" />
+                </View>
+                <Text style={styles.settingLabel}>Text Size</Text>
+              </View>
+              <View style={styles.settingRight}>
+                <Text style={styles.settingValue}>Default</Text>
+                <Ionicons
+                  name="chevron-forward"
+                  size={18}
+                  color={colors.textMuted}
+                />
+              </View>
+            </View>
+          </View>
+        </View>
+
         {/* Preferences Section */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Preferences</Text>
-
-          <View style={styles.settingRow}>
-            <View style={styles.settingInfo}>
-              <Text style={styles.settingLabel}>Daily Reminders</Text>
-              <Text style={styles.settingDescription}>
-                Get notified to log your mood
-              </Text>
+          <Text style={styles.sectionTitle}>PREFERENCES</Text>
+          <View style={styles.sectionCard}>
+            <View style={styles.settingRow}>
+              <View style={styles.settingLeft}>
+                <View
+                  style={[
+                    styles.settingIcon,
+                    { backgroundColor: "#f87171" + "20" },
+                  ]}
+                >
+                  <Ionicons name="notifications" size={18} color="#f87171" />
+                </View>
+                <View>
+                  <Text style={styles.settingLabel}>Daily Reminder</Text>
+                  <Text style={styles.settingSubtitle}>08:00 AM</Text>
+                </View>
+              </View>
+              <Switch
+                value={notifications}
+                onValueChange={(val) => {
+                  setNotifications(val);
+                  saveSettings("notifications", val);
+                }}
+                trackColor={{ false: colors.border, true: colors.primary }}
+                thumbColor="#fff"
+              />
             </View>
-            <Switch
-              value={notifications}
-              onValueChange={toggleNotifications}
-              trackColor={{ false: COLORS.border, true: COLORS.primary }}
-              thumbColor={COLORS.textPrimary}
-            />
-          </View>
 
-          <View style={styles.settingRow}>
-            <View style={styles.settingInfo}>
-              <Text style={styles.settingLabel}>Dark Mode</Text>
-              <Text style={styles.settingDescription}>Currently always on</Text>
+            <View style={styles.settingRow}>
+              <View style={styles.settingLeft}>
+                <View
+                  style={[
+                    styles.settingIcon,
+                    { backgroundColor: "#818cf8" + "20" },
+                  ]}
+                >
+                  <Ionicons name="volume-high" size={18} color="#818cf8" />
+                </View>
+                <Text style={styles.settingLabel}>Sound Effects</Text>
+              </View>
+              <Switch
+                value={soundEffects}
+                onValueChange={(val) => {
+                  setSoundEffects(val);
+                  saveSettings("soundEffects", val);
+                }}
+                trackColor={{ false: colors.border, true: colors.primary }}
+                thumbColor="#fff"
+              />
             </View>
-            <Switch
-              value={darkMode}
-              disabled={true}
-              trackColor={{ false: COLORS.border, true: COLORS.primary }}
-              thumbColor={COLORS.textPrimary}
-            />
+
+            <View style={[styles.settingRow, { borderBottomWidth: 0 }]}>
+              <View style={styles.settingLeft}>
+                <View
+                  style={[
+                    styles.settingIcon,
+                    { backgroundColor: "#fb923c" + "20" },
+                  ]}
+                >
+                  <Ionicons name="phone-portrait" size={18} color="#fb923c" />
+                </View>
+                <Text style={styles.settingLabel}>Haptic Feedback</Text>
+              </View>
+              <Switch
+                value={hapticFeedback}
+                onValueChange={(val) => {
+                  setHapticFeedback(val);
+                  saveSettings("hapticFeedback", val);
+                }}
+                trackColor={{ false: colors.border, true: colors.primary }}
+                thumbColor="#fff"
+              />
+            </View>
           </View>
         </View>
 
         {/* Support Section */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Support</Text>
+          <Text style={styles.sectionTitle}>SUPPORT</Text>
+          <View style={styles.sectionCard}>
+            <TouchableOpacity style={styles.linkRow}>
+              <View style={styles.settingLeft}>
+                <View
+                  style={[
+                    styles.settingIcon,
+                    { backgroundColor: "#3b82f6" + "20" },
+                  ]}
+                >
+                  <Ionicons name="help-circle" size={18} color="#3b82f6" />
+                </View>
+                <Text style={styles.settingLabel}>Help Center</Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={colors.textMuted}
+              />
+            </TouchableOpacity>
 
-          <TouchableOpacity style={styles.linkRow} onPress={handleRateApp}>
-            <Text style={styles.linkEmoji}>⭐</Text>
-            <Text style={styles.linkText}>Rate MindFlow</Text>
-            <Text style={styles.linkArrow}>→</Text>
-          </TouchableOpacity>
+            <TouchableOpacity style={styles.linkRow}>
+              <View style={styles.settingLeft}>
+                <View
+                  style={[
+                    styles.settingIcon,
+                    { backgroundColor: "#14b8a6" + "20" },
+                  ]}
+                >
+                  <Ionicons name="lock-closed" size={18} color="#14b8a6" />
+                </View>
+                <Text style={styles.settingLabel}>Privacy Policy</Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={colors.textMuted}
+              />
+            </TouchableOpacity>
 
-          <TouchableOpacity style={styles.linkRow} onPress={handleContact}>
-            <Text style={styles.linkEmoji}>✉️</Text>
-            <Text style={styles.linkText}>Send Feedback</Text>
-            <Text style={styles.linkArrow}>→</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.linkRow}
-            onPress={() => Linking.openURL("https://mindflow.app/privacy")}
-          >
-            <Text style={styles.linkEmoji}>🔒</Text>
-            <Text style={styles.linkText}>Privacy Policy</Text>
-            <Text style={styles.linkArrow}>→</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.linkRow}
-            onPress={() => Linking.openURL("https://mindflow.app/terms")}
-          >
-            <Text style={styles.linkEmoji}>📄</Text>
-            <Text style={styles.linkText}>Terms of Service</Text>
-            <Text style={styles.linkArrow}>→</Text>
-          </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.linkRow, { borderBottomWidth: 0 }]}
+            >
+              <View style={styles.settingLeft}>
+                <View
+                  style={[
+                    styles.settingIcon,
+                    { backgroundColor: "#a855f7" + "20" },
+                  ]}
+                >
+                  <Ionicons name="star" size={18} color="#a855f7" />
+                </View>
+                <Text style={styles.settingLabel}>Rate MindFlow</Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={colors.textMuted}
+              />
+            </TouchableOpacity>
+          </View>
         </View>
 
-        {/* Data Section */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Data</Text>
-
+        {/* Actions */}
+        <View style={styles.actionsSection}>
           <TouchableOpacity
-            style={[styles.linkRow, styles.dangerRow]}
+            style={styles.logoutButton}
             onPress={handleClearData}
           >
-            <Text style={styles.linkEmoji}>🗑️</Text>
-            <Text style={[styles.linkText, styles.dangerText]}>
-              Clear All Data
-            </Text>
-            <Text style={styles.linkArrow}>→</Text>
+            <Text style={styles.logoutText}>Clear All Data</Text>
           </TouchableOpacity>
+
+          <Text style={styles.versionText}>MindFlow v2.4.1 (Build 204)</Text>
         </View>
 
-        {/* App Info */}
-        <View style={styles.appInfo}>
-          <Text style={styles.appName}>MindFlow</Text>
-          <Text style={styles.appVersion}>Version 1.0.0</Text>
-          <Text style={styles.appCopyright}>Made with ❤️</Text>
-        </View>
+        <View style={{ height: 100 }} />
       </ScrollView>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingBottom: 100,
-  },
-
-  // Header
-  header: {
-    paddingHorizontal: SIZES.lg,
-    paddingTop: SIZES.xl,
-  },
-  title: {
-    fontSize: SIZES.fontTitle,
-    fontWeight: "bold",
-    color: COLORS.textPrimary,
-  },
-
-  // Premium Card
-  premiumCard: {
-    margin: SIZES.lg,
-    backgroundColor: COLORS.primary + "20",
-    borderRadius: SIZES.radiusLg,
-    padding: SIZES.lg,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: COLORS.primary,
-  },
-  premiumEmoji: {
-    fontSize: 40,
-    marginBottom: SIZES.sm,
-  },
-  premiumTitle: {
-    fontSize: SIZES.fontXl,
-    fontWeight: "bold",
-    color: COLORS.textPrimary,
-  },
-  premiumDescription: {
-    fontSize: SIZES.fontMd,
-    color: COLORS.textSecondary,
-    marginTop: SIZES.xs,
-    marginBottom: SIZES.md,
-  },
-  premiumButton: {
-    backgroundColor: COLORS.primary,
-    paddingVertical: SIZES.sm,
-    paddingHorizontal: SIZES.xl,
-    borderRadius: SIZES.radiusMd,
-  },
-  premiumButtonText: {
-    color: COLORS.textPrimary,
-    fontSize: SIZES.fontLg,
-    fontWeight: "600",
-  },
-  restoreText: {
-    color: COLORS.textSecondary,
-    fontSize: SIZES.fontSm,
-    marginTop: SIZES.md,
-    textDecorationLine: "underline",
-  },
-
-  // Premium Active
-  premiumActiveCard: {
-    margin: SIZES.lg,
-    backgroundColor: COLORS.success + "20",
-    borderRadius: SIZES.radiusLg,
-    padding: SIZES.lg,
-    alignItems: "center",
-  },
-  premiumActiveEmoji: {
-    fontSize: 32,
-    marginBottom: SIZES.xs,
-  },
-  premiumActiveText: {
-    fontSize: SIZES.fontLg,
-    fontWeight: "600",
-    color: COLORS.success,
-  },
-  premiumActiveSubtext: {
-    fontSize: SIZES.fontSm,
-    color: COLORS.textSecondary,
-    marginTop: SIZES.xs,
-  },
-
-  // Section
-  section: {
-    paddingHorizontal: SIZES.lg,
-    marginTop: SIZES.lg,
-  },
-  sectionTitle: {
-    fontSize: SIZES.fontSm,
-    fontWeight: "600",
-    color: COLORS.textMuted,
-    textTransform: "uppercase",
-    letterSpacing: 1,
-    marginBottom: SIZES.sm,
-  },
-
-  // Setting Row
-  settingRow: {
-    backgroundColor: COLORS.cardBackground,
-    borderRadius: SIZES.radiusMd,
-    padding: SIZES.md,
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: SIZES.sm,
-  },
-  settingInfo: {
-    flex: 1,
-  },
-  settingLabel: {
-    fontSize: SIZES.fontMd,
-    color: COLORS.textPrimary,
-    fontWeight: "500",
-  },
-  settingDescription: {
-    fontSize: SIZES.fontSm,
-    color: COLORS.textSecondary,
-    marginTop: 2,
-  },
-
-  // Link Row
-  linkRow: {
-    backgroundColor: COLORS.cardBackground,
-    borderRadius: SIZES.radiusMd,
-    padding: SIZES.md,
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: SIZES.sm,
-  },
-  linkEmoji: {
-    fontSize: 20,
-    marginRight: SIZES.md,
-  },
-  linkText: {
-    flex: 1,
-    fontSize: SIZES.fontMd,
-    color: COLORS.textPrimary,
-  },
-  linkArrow: {
-    fontSize: SIZES.fontLg,
-    color: COLORS.textSecondary,
-  },
-  dangerRow: {
-    backgroundColor: COLORS.error + "10",
-  },
-  dangerText: {
-    color: COLORS.error,
-  },
-
-  // App Info
-  appInfo: {
-    alignItems: "center",
-    paddingVertical: SIZES.xl,
-    marginTop: SIZES.lg,
-  },
-  appName: {
-    fontSize: SIZES.fontLg,
-    fontWeight: "bold",
-    color: COLORS.textPrimary,
-  },
-  appVersion: {
-    fontSize: SIZES.fontSm,
-    color: COLORS.textSecondary,
-    marginTop: SIZES.xs,
-  },
-  appCopyright: {
-    fontSize: SIZES.fontSm,
-    color: COLORS.textMuted,
-    marginTop: SIZES.xs,
-  },
-});
+const createStyles = (colors, isDarkMode) =>
+  StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.background },
+    scrollView: { flex: 1 },
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: SIZES.md,
+      paddingTop: SIZES.lg,
+      paddingBottom: SIZES.sm,
+    },
+    backButton: {
+      width: 40,
+      height: 40,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    headerTitle: {
+      fontSize: SIZES.fontLg,
+      fontWeight: "bold",
+      color: colors.textPrimary,
+    },
+    profileSection: { alignItems: "center", paddingVertical: SIZES.lg },
+    avatarContainer: { position: "relative", marginBottom: SIZES.md },
+    avatar: {
+      width: 96,
+      height: 96,
+      borderRadius: 48,
+      justifyContent: "center",
+      alignItems: "center",
+      borderWidth: 3,
+      borderColor: colors.primary + "30",
+    },
+    editAvatarButton: {
+      position: "absolute",
+      bottom: 0,
+      right: 0,
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      backgroundColor: colors.surface,
+      justifyContent: "center",
+      alignItems: "center",
+      borderWidth: 2,
+      borderColor: colors.background,
+    },
+    profileName: {
+      fontSize: SIZES.fontXl,
+      fontWeight: "bold",
+      color: colors.textPrimary,
+    },
+    profileEmail: {
+      fontSize: SIZES.fontSm,
+      color: colors.textMuted,
+      marginTop: 2,
+    },
+    planBadge: {
+      marginTop: SIZES.sm,
+      backgroundColor: colors.cardBackground,
+      paddingHorizontal: SIZES.md,
+      paddingVertical: 4,
+      borderRadius: SIZES.radiusFull,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    planText: {
+      fontSize: SIZES.fontXs,
+      fontWeight: "600",
+      color: colors.textSecondary,
+    },
+    premiumBanner: {
+      marginHorizontal: SIZES.lg,
+      marginBottom: SIZES.lg,
+      borderRadius: SIZES.radiusXl,
+      overflow: "hidden",
+    },
+    premiumGradient: {
+      padding: SIZES.lg,
+      position: "relative",
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+      borderRadius: SIZES.radiusXl,
+    },
+    premiumGlow: {
+      position: "absolute",
+      top: -20,
+      right: -20,
+      width: 100,
+      height: 100,
+      borderRadius: 50,
+      backgroundColor: colors.primary + "15",
+    },
+    premiumContent: { position: "relative", zIndex: 1 },
+    premiumTitle: {
+      fontSize: SIZES.fontLg,
+      fontWeight: "bold",
+      color: colors.textPrimary,
+      marginBottom: 4,
+    },
+    premiumDesc: {
+      fontSize: SIZES.fontSm,
+      color: colors.textMuted,
+      marginBottom: SIZES.md,
+    },
+    upgradeButton: {
+      borderRadius: SIZES.radiusMd,
+      overflow: "hidden",
+      alignSelf: "flex-start",
+    },
+    upgradeGradient: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingHorizontal: SIZES.md,
+      paddingVertical: SIZES.sm,
+    },
+    upgradeText: {
+      fontSize: SIZES.fontSm,
+      fontWeight: "bold",
+      color: colors.background,
+    },
+    section: { marginBottom: SIZES.lg },
+    sectionTitle: {
+      fontSize: SIZES.fontXs,
+      fontWeight: "700",
+      color: colors.textMuted,
+      letterSpacing: 1,
+      marginBottom: SIZES.sm,
+      marginLeft: SIZES.lg,
+    },
+    sectionCard: {
+      marginHorizontal: SIZES.lg,
+      backgroundColor: colors.cardBackground,
+      borderRadius: SIZES.radiusLg,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+      overflow: "hidden",
+    },
+    settingRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      padding: SIZES.md,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+    },
+    linkRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      padding: SIZES.md,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+    },
+    settingLeft: { flexDirection: "row", alignItems: "center", gap: SIZES.sm },
+    settingIcon: {
+      width: 32,
+      height: 32,
+      borderRadius: SIZES.radiusSm,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    settingLabel: {
+      fontSize: SIZES.fontMd,
+      fontWeight: "500",
+      color: colors.textPrimary,
+    },
+    settingSubtitle: {
+      fontSize: SIZES.fontXs,
+      color: colors.textMuted,
+      marginTop: 1,
+    },
+    settingRight: { flexDirection: "row", alignItems: "center", gap: 4 },
+    settingValue: { fontSize: SIZES.fontSm, color: colors.textMuted },
+    actionsSection: { paddingHorizontal: SIZES.lg, alignItems: "center" },
+    logoutButton: {
+      width: "100%",
+      backgroundColor: colors.cardBackground,
+      borderRadius: SIZES.radiusLg,
+      paddingVertical: SIZES.md,
+      alignItems: "center",
+      marginBottom: SIZES.lg,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    logoutText: { fontSize: SIZES.fontMd, fontWeight: "600", color: "#ef4444" },
+    versionText: { fontSize: SIZES.fontXs, color: colors.textMuted },
+  });

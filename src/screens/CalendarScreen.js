@@ -1,7 +1,7 @@
 // CalendarScreen.js
-// Beautiful calendar view with habit streak heatmap
+// Calendar view with habit streak heatmap - reads from habit history
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   View,
   Text,
@@ -11,12 +11,14 @@ import {
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
-import { COLORS, SIZES } from "../utils/theme";
+import { useFocusEffect } from "@react-navigation/native";
+import { useTheme } from "../utils/ThemeContext";
+import { SIZES } from "../utils/theme";
 
 const HABITS_STORAGE_KEY = "@mindflow_habits";
+const HABITS_HISTORY_KEY = "@mindflow_habits_history";
 const MOOD_STORAGE_KEY = "@mindflow_moods";
 
-// Days of week
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = [
   "January",
@@ -34,9 +36,11 @@ const MONTHS = [
 ];
 
 export default function CalendarScreen() {
+  const { colors, isDarkMode } = useTheme();
+
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState(new Date());
-  const [habitData, setHabitData] = useState({});
+  const [habitHistory, setHabitHistory] = useState({});
   const [moodData, setMoodData] = useState({});
   const [habits, setHabits] = useState([]);
   const [stats, setStats] = useState({
@@ -46,36 +50,50 @@ export default function CalendarScreen() {
     totalCompleted: 0,
   });
 
-  useEffect(() => {
-    loadData();
-  }, []);
+  // Heatmap colors based on theme
+  const getHeatmapColors = () => {
+    if (isDarkMode) {
+      return [
+        colors.cardBackground,
+        "#1e3a5f",
+        "#2d5a87",
+        "#4a7fb5",
+        colors.primary,
+      ];
+    } else {
+      return [
+        colors.cardBackground,
+        "#c7d2fe",
+        "#a5b4fc",
+        "#818cf8",
+        colors.primary,
+      ];
+    }
+  };
+
+  // Reload data when screen comes into focus
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [])
+  );
 
   useEffect(() => {
     calculateStats();
-  }, [habitData, habits]);
+  }, [habitHistory, habits]);
 
   const loadData = async () => {
     try {
-      // Load habits
+      // Load current habits (for total count)
       const savedHabits = await AsyncStorage.getItem(HABITS_STORAGE_KEY);
       if (savedHabits) {
-        const parsed = JSON.parse(savedHabits);
-        setHabits(parsed);
+        setHabits(JSON.parse(savedHabits));
+      }
 
-        // Build habit completion data by date
-        const completionData = {};
-        parsed.forEach((habit) => {
-          if (habit.lastCompleted) {
-            const date = habit.lastCompleted;
-            if (!completionData[date]) {
-              completionData[date] = { completed: 0, total: parsed.length };
-            }
-            if (habit.completed) {
-              completionData[date].completed += 1;
-            }
-          }
-        });
-        setHabitData(completionData);
+      // Load habit completion history
+      const savedHistory = await AsyncStorage.getItem(HABITS_HISTORY_KEY);
+      if (savedHistory) {
+        setHabitHistory(JSON.parse(savedHistory));
       }
 
       // Load mood data
@@ -94,14 +112,17 @@ export default function CalendarScreen() {
   };
 
   const calculateStats = () => {
-    if (habits.length === 0) return;
+    const historyDates = Object.keys(habitHistory);
+    if (historyDates.length === 0) return;
 
-    // Calculate current streak
     let currentStreak = 0;
     let longestStreak = 0;
     let tempStreak = 0;
     let totalCompleted = 0;
-    let daysTracked = 0;
+    let totalPossible = 0;
+
+    // Sort dates from most recent to oldest
+    const sortedDates = historyDates.sort((a, b) => new Date(b) - new Date(a));
 
     // Check last 90 days
     for (let i = 0; i < 90; i++) {
@@ -109,35 +130,48 @@ export default function CalendarScreen() {
       date.setDate(date.getDate() - i);
       const dateStr = date.toDateString();
 
-      const dayData = habitData[dateStr];
-      if (dayData) {
-        daysTracked++;
-        totalCompleted += dayData.completed;
+      const dayData = habitHistory[dateStr];
 
-        // Check if all habits completed that day
-        const allCompleted =
-          dayData.completed === dayData.total && dayData.total > 0;
+      if (dayData && dayData.total > 0) {
+        totalCompleted += dayData.completed;
+        totalPossible += dayData.total;
+
+        const allCompleted = dayData.completed === dayData.total;
 
         if (allCompleted) {
           tempStreak++;
-          if (i === 0 || currentStreak > 0) {
+          // Only count current streak if consecutive from today
+          if (i === tempStreak - 1) {
             currentStreak = tempStreak;
           }
         } else {
           if (tempStreak > longestStreak) {
             longestStreak = tempStreak;
           }
+          // Reset temp streak but don't reset current streak tracking
+          if (i === 0) {
+            // If today is not all completed, current streak is 0
+            currentStreak = 0;
+          }
           tempStreak = 0;
-          if (i === 0) currentStreak = 0;
         }
+      } else {
+        // No data for this day - breaks the streak
+        if (tempStreak > longestStreak) {
+          longestStreak = tempStreak;
+        }
+        tempStreak = 0;
       }
     }
 
-    if (tempStreak > longestStreak) longestStreak = tempStreak;
+    // Final check for longest streak
+    if (tempStreak > longestStreak) {
+      longestStreak = tempStreak;
+    }
 
     const completionRate =
-      daysTracked > 0
-        ? Math.round((totalCompleted / (daysTracked * habits.length)) * 100)
+      totalPossible > 0
+        ? Math.round((totalCompleted / totalPossible) * 100)
         : 0;
 
     setStats({
@@ -148,17 +182,10 @@ export default function CalendarScreen() {
     });
   };
 
-  // Get days in month
-  const getDaysInMonth = (year, month) => {
-    return new Date(year, month + 1, 0).getDate();
-  };
+  const getDaysInMonth = (year, month) =>
+    new Date(year, month + 1, 0).getDate();
+  const getFirstDayOfMonth = (year, month) => new Date(year, month, 1).getDay();
 
-  // Get first day of month (0 = Sunday)
-  const getFirstDayOfMonth = (year, month) => {
-    return new Date(year, month, 1).getDay();
-  };
-
-  // Navigate months
   const goToPrevMonth = () => {
     setCurrentDate(
       new Date(currentDate.getFullYear(), currentDate.getMonth() - 1)
@@ -171,14 +198,13 @@ export default function CalendarScreen() {
     );
   };
 
-  // Get completion level for a date (0-4 for heatmap intensity)
   const getCompletionLevel = (date) => {
     const dateStr = date.toDateString();
-    const dayData = habitData[dateStr];
+    const dayData = habitHistory[dateStr];
 
-    if (!dayData || habits.length === 0) return 0;
+    if (!dayData || dayData.total === 0) return 0;
 
-    const percentage = dayData.completed / habits.length;
+    const percentage = dayData.completed / dayData.total;
     if (percentage === 0) return 0;
     if (percentage < 0.25) return 1;
     if (percentage < 0.5) return 2;
@@ -186,19 +212,11 @@ export default function CalendarScreen() {
     return 4;
   };
 
-  // Get heatmap color based on level
   const getHeatmapColor = (level) => {
-    const colors = [
-      COLORS.cardBackground, // 0 - no activity
-      "#1e3a5f", // 1 - low
-      "#2d5a87", // 2 - medium-low
-      "#4a7fb5", // 3 - medium-high
-      COLORS.primary, // 4 - high (all completed)
-    ];
-    return colors[level];
+    const heatmapColors = getHeatmapColors();
+    return heatmapColors[level];
   };
 
-  // Render calendar grid
   const renderCalendar = () => {
     const year = currentDate.getFullYear();
     const month = currentDate.getMonth();
@@ -207,12 +225,10 @@ export default function CalendarScreen() {
 
     const days = [];
 
-    // Empty cells for days before first day of month
     for (let i = 0; i < firstDay; i++) {
       days.push(<View key={`empty-${i}`} style={styles.dayCell} />);
     }
 
-    // Days of month
     for (let day = 1; day <= daysInMonth; day++) {
       const date = new Date(year, month, day);
       const isToday = date.toDateString() === new Date().toDateString();
@@ -226,8 +242,11 @@ export default function CalendarScreen() {
           style={[
             styles.dayCell,
             { backgroundColor: getHeatmapColor(level) },
-            isToday && styles.todayCell,
-            isSelected && styles.selectedCell,
+            isToday && [styles.todayCell, { borderColor: colors.primary }],
+            isSelected && [
+              styles.selectedCell,
+              { borderColor: colors.textPrimary },
+            ],
           ]}
           onPress={() => setSelectedDate(date)}
           disabled={isFuture}
@@ -235,8 +254,9 @@ export default function CalendarScreen() {
           <Text
             style={[
               styles.dayText,
+              { color: colors.textPrimary },
               isToday && styles.todayText,
-              isFuture && styles.futureText,
+              isFuture && { color: colors.textMuted },
             ]}
           >
             {day}
@@ -248,7 +268,6 @@ export default function CalendarScreen() {
     return days;
   };
 
-  // Get mood emoji for selected date
   const getSelectedDateMood = () => {
     const dateStr = selectedDate.toDateString();
     const mood = moodData[dateStr];
@@ -264,14 +283,18 @@ export default function CalendarScreen() {
     return moodEmojis[mood.moodId] || "😊";
   };
 
-  // Get habit completion for selected date
   const getSelectedDateHabits = () => {
     const dateStr = selectedDate.toDateString();
-    return habitData[dateStr] || { completed: 0, total: habits.length };
+    const dayData = habitHistory[dateStr];
+    if (dayData) {
+      return { completed: dayData.completed, total: dayData.total };
+    }
+    return { completed: 0, total: habits.length };
   };
 
   const selectedHabits = getSelectedDateHabits();
   const selectedMood = getSelectedDateMood();
+  const styles = createStyles(colors);
 
   return (
     <View style={styles.container}>
@@ -310,7 +333,7 @@ export default function CalendarScreen() {
               <Ionicons
                 name="chevron-back"
                 size={24}
-                color={COLORS.textPrimary}
+                color={colors.textPrimary}
               />
             </TouchableOpacity>
             <Text style={styles.monthTitle}>
@@ -320,7 +343,7 @@ export default function CalendarScreen() {
               <Ionicons
                 name="chevron-forward"
                 size={24}
-                color={COLORS.textPrimary}
+                color={colors.textPrimary}
               />
             </TouchableOpacity>
           </View>
@@ -370,11 +393,10 @@ export default function CalendarScreen() {
               <Ionicons
                 name="checkmark-circle"
                 size={20}
-                color={COLORS.success}
+                color={colors.success}
               />
               <Text style={styles.detailText}>
-                {selectedHabits.completed}/
-                {selectedHabits.total || habits.length} habits
+                {selectedHabits.completed}/{selectedHabits.total} habits
               </Text>
             </View>
 
@@ -417,196 +439,179 @@ export default function CalendarScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingBottom: 100,
-  },
-
-  // Header
-  header: {
-    paddingHorizontal: SIZES.lg,
-    paddingTop: SIZES.xl,
-  },
-  title: {
-    fontSize: SIZES.fontTitle,
-    fontWeight: "bold",
-    color: COLORS.textPrimary,
-  },
-  subtitle: {
-    fontSize: SIZES.fontMd,
-    color: COLORS.textSecondary,
-    marginTop: SIZES.xs,
-  },
-
-  // Stats
-  statsRow: {
-    flexDirection: "row",
-    paddingHorizontal: SIZES.lg,
-    marginTop: SIZES.lg,
-    gap: SIZES.sm,
-  },
-  statCard: {
-    flex: 1,
-    backgroundColor: COLORS.cardBackground,
-    borderRadius: SIZES.radiusMd,
-    padding: SIZES.md,
-    alignItems: "center",
-  },
-  statNumber: {
-    fontSize: 28,
-    fontWeight: "bold",
-    color: COLORS.primary,
-  },
-  statLabel: {
-    fontSize: SIZES.fontSm,
-    color: COLORS.textSecondary,
-    textAlign: "center",
-    marginTop: SIZES.xs,
-  },
-
-  // Calendar
-  calendarContainer: {
-    margin: SIZES.lg,
-    backgroundColor: COLORS.cardBackground,
-    borderRadius: SIZES.radiusLg,
-    padding: SIZES.md,
-  },
-  monthNav: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: SIZES.md,
-  },
-  navButton: {
-    padding: SIZES.sm,
-  },
-  monthTitle: {
-    fontSize: SIZES.fontLg,
-    fontWeight: "600",
-    color: COLORS.textPrimary,
-  },
-  dayHeaders: {
-    flexDirection: "row",
-    marginBottom: SIZES.sm,
-  },
-  dayHeader: {
-    flex: 1,
-    textAlign: "center",
-    fontSize: SIZES.fontSm,
-    color: COLORS.textMuted,
-    fontWeight: "500",
-  },
-  calendarGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-  },
-  dayCell: {
-    width: "14.28%",
-    aspectRatio: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    borderRadius: SIZES.radiusSm,
-    marginBottom: 2,
-  },
-  todayCell: {
-    borderWidth: 2,
-    borderColor: COLORS.primary,
-  },
-  selectedCell: {
-    borderWidth: 2,
-    borderColor: COLORS.textPrimary,
-  },
-  dayText: {
-    fontSize: SIZES.fontSm,
-    color: COLORS.textPrimary,
-    fontWeight: "500",
-  },
-  todayText: {
-    fontWeight: "bold",
-  },
-  futureText: {
-    color: COLORS.textMuted,
-  },
-
-  // Legend
-  legend: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: SIZES.md,
-    gap: 4,
-  },
-  legendLabel: {
-    fontSize: SIZES.fontSm,
-    color: COLORS.textMuted,
-    marginHorizontal: SIZES.xs,
-  },
-  legendBox: {
-    width: 16,
-    height: 16,
-    borderRadius: 3,
-  },
-
-  // Details Card
-  detailsCard: {
-    marginHorizontal: SIZES.lg,
-    backgroundColor: COLORS.cardBackground,
-    borderRadius: SIZES.radiusMd,
-    padding: SIZES.md,
-  },
-  detailsTitle: {
-    fontSize: SIZES.fontLg,
-    fontWeight: "600",
-    color: COLORS.textPrimary,
-    marginBottom: SIZES.sm,
-  },
-  detailsRow: {
-    flexDirection: "row",
-    gap: SIZES.lg,
-  },
-  detailItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SIZES.xs,
-  },
-  detailText: {
-    fontSize: SIZES.fontMd,
-    color: COLORS.textSecondary,
-  },
-  moodEmoji: {
-    fontSize: 20,
-  },
-  noDataText: {
-    fontSize: SIZES.fontSm,
-    color: COLORS.textMuted,
-    fontStyle: "italic",
-    marginTop: SIZES.sm,
-  },
-
-  // Motivation Card
-  motivationCard: {
-    margin: SIZES.lg,
-    backgroundColor: COLORS.primary + "20",
-    borderRadius: SIZES.radiusMd,
-    padding: SIZES.md,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  motivationEmoji: {
-    fontSize: 32,
-    marginRight: SIZES.md,
-  },
-  motivationText: {
-    flex: 1,
-    fontSize: SIZES.fontMd,
-    color: COLORS.textPrimary,
-    lineHeight: 22,
-  },
-});
+const createStyles = (colors) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    scrollView: {
+      flex: 1,
+    },
+    scrollContent: {
+      paddingBottom: 100,
+    },
+    header: {
+      paddingHorizontal: SIZES.lg,
+      paddingTop: SIZES.xl,
+    },
+    title: {
+      fontSize: SIZES.fontTitle,
+      fontWeight: "bold",
+      color: colors.textPrimary,
+    },
+    subtitle: {
+      fontSize: SIZES.fontMd,
+      color: colors.textSecondary,
+      marginTop: SIZES.xs,
+    },
+    statsRow: {
+      flexDirection: "row",
+      paddingHorizontal: SIZES.lg,
+      marginTop: SIZES.lg,
+      gap: SIZES.sm,
+    },
+    statCard: {
+      flex: 1,
+      backgroundColor: colors.cardBackground,
+      borderRadius: SIZES.radiusMd,
+      padding: SIZES.md,
+      alignItems: "center",
+    },
+    statNumber: {
+      fontSize: 28,
+      fontWeight: "bold",
+      color: colors.primary,
+    },
+    statLabel: {
+      fontSize: SIZES.fontSm,
+      color: colors.textSecondary,
+      textAlign: "center",
+      marginTop: SIZES.xs,
+    },
+    calendarContainer: {
+      margin: SIZES.lg,
+      backgroundColor: colors.cardBackground,
+      borderRadius: SIZES.radiusLg,
+      padding: SIZES.md,
+    },
+    monthNav: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: SIZES.md,
+    },
+    navButton: {
+      padding: SIZES.sm,
+    },
+    monthTitle: {
+      fontSize: SIZES.fontLg,
+      fontWeight: "600",
+      color: colors.textPrimary,
+    },
+    dayHeaders: {
+      flexDirection: "row",
+      marginBottom: SIZES.sm,
+    },
+    dayHeader: {
+      flex: 1,
+      textAlign: "center",
+      fontSize: SIZES.fontSm,
+      color: colors.textMuted,
+      fontWeight: "500",
+    },
+    calendarGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+    },
+    dayCell: {
+      width: "14.28%",
+      aspectRatio: 1,
+      justifyContent: "center",
+      alignItems: "center",
+      borderRadius: SIZES.radiusSm,
+      marginBottom: 2,
+    },
+    todayCell: {
+      borderWidth: 2,
+    },
+    selectedCell: {
+      borderWidth: 2,
+    },
+    dayText: {
+      fontSize: SIZES.fontSm,
+      fontWeight: "500",
+    },
+    todayText: {
+      fontWeight: "bold",
+    },
+    legend: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      marginTop: SIZES.md,
+      gap: 4,
+    },
+    legendLabel: {
+      fontSize: SIZES.fontSm,
+      color: colors.textMuted,
+      marginHorizontal: SIZES.xs,
+    },
+    legendBox: {
+      width: 16,
+      height: 16,
+      borderRadius: 3,
+    },
+    detailsCard: {
+      marginHorizontal: SIZES.lg,
+      backgroundColor: colors.cardBackground,
+      borderRadius: SIZES.radiusMd,
+      padding: SIZES.md,
+    },
+    detailsTitle: {
+      fontSize: SIZES.fontLg,
+      fontWeight: "600",
+      color: colors.textPrimary,
+      marginBottom: SIZES.sm,
+    },
+    detailsRow: {
+      flexDirection: "row",
+      gap: SIZES.lg,
+    },
+    detailItem: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: SIZES.xs,
+    },
+    detailText: {
+      fontSize: SIZES.fontMd,
+      color: colors.textSecondary,
+    },
+    moodEmoji: {
+      fontSize: 20,
+    },
+    noDataText: {
+      fontSize: SIZES.fontSm,
+      color: colors.textMuted,
+      fontStyle: "italic",
+      marginTop: SIZES.sm,
+    },
+    motivationCard: {
+      margin: SIZES.lg,
+      backgroundColor: colors.primary + "20",
+      borderRadius: SIZES.radiusMd,
+      padding: SIZES.md,
+      flexDirection: "row",
+      alignItems: "center",
+    },
+    motivationEmoji: {
+      fontSize: 32,
+      marginRight: SIZES.md,
+    },
+    motivationText: {
+      flex: 1,
+      fontSize: SIZES.fontMd,
+      color: colors.textPrimary,
+      lineHeight: 22,
+    },
+  });
